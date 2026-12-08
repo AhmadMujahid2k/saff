@@ -71,6 +71,8 @@ struct HBEntry: TimelineEntry {
     /// Set when the latest fetch failed; `snapshot` is then the last good one, if any.
     let error: String?
     var style: HBStyle = .midnight
+    /// The ↻ button fetched new numbers a moment ago: the button shows a tick so it's clear the tap worked.
+    var justRefreshed = false
 
     var palette: HBPalette { .of(style) }
 }
@@ -86,6 +88,13 @@ private func makeTimeline(style: HBStyle) async -> Timeline<HBEntry> {
         entry = HBEntry(date: now, snapshot: HealthBuddy.cached, error: error.localizedDescription, style: style)
     }
     let next = now.addingTimeInterval(entry.error == nil ? 30 * 60 : 15 * 60)
+    // after a ↻ tap that worked, show the tick for a minute, then the normal button again
+    if entry.error == nil, let tapped = HealthBuddy.manualRefreshAt, now.timeIntervalSince(tapped) < 60 {
+        var ticked = entry
+        ticked.justRefreshed = true
+        let plain = HBEntry(date: tapped.addingTimeInterval(60), snapshot: entry.snapshot, error: nil, style: style)
+        return Timeline(entries: [ticked, plain], policy: .after(next))
+    }
     return Timeline(entries: [entry], policy: .after(next))
 }
 
@@ -243,11 +252,11 @@ private struct HBHeader: View {
                 Text(updated, style: .time).foregroundStyle(p.secondary)
             }
             Button(intent: RefreshHealthBuddyIntent()) {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(p.accent)
-                    .frame(width: 22, height: 22)
-                    .background(p.chip, in: .circle)
+                Image(systemName: entry.justRefreshed ? "checkmark" : "arrow.clockwise")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(entry.justRefreshed ? .black.opacity(0.8) : p.accent)
+                    .frame(width: 38, height: 24)
+                    .background(entry.justRefreshed ? p.accent : p.chip, in: .capsule)
             }
             .buttonStyle(.plain)
         }
@@ -268,8 +277,7 @@ private struct HBBars: View {
                   color: s.kcal.left < 0 ? palette.over : nil)
             HBBar(label: "Protein", value: "\(s.protein.eaten) / \(s.protein.target) g",
                   fraction: ratio(s.protein.eaten, s.protein.target), palette: palette)
-            HBBar(label: "Steps", value: "\(stepsText(s.steps.count)) / \(stepsText(s.steps.target))",
-                  fraction: ratio(s.steps.count ?? 0, s.steps.target), palette: palette)
+            // no steps bar: steps are logged at night, so it sat empty all day
         }
     }
 }
@@ -277,12 +285,11 @@ private struct HBBars: View {
 private struct HBGoalLine: View {
     let snapshot: HBSnapshot
     let palette: HBPalette
-    var showAhead = false
 
     private var text: String {
+        if let n = snapshot.nextGoal { return "\(kg(n.kgLeft)) kg to \(Int(n.weight)) · \(n.daysLeft)d" }
         guard let g = snapshot.goal else { return "" }
-        var parts = g.kgLeft > 0 ? ["\(kg(g.kgLeft)) kg to \(Int(g.weight))", "\(g.daysLeft)d"] : ["\(Int(g.weight)) kg reached"]
-        if showAhead, let a = g.ahead { parts.append(a >= 0 ? "\(kg(a)) ahead" : "\(kg(-a)) behind") }
+        let parts = g.kgLeft > 0 ? ["\(kg(g.kgLeft)) kg to \(Int(g.weight))", "\(g.daysLeft)d"] : ["\(Int(g.weight)) kg reached"]
         return parts.joined(separator: " · ")
     }
 
@@ -328,76 +335,80 @@ private struct HBMeals: View {
     }
 }
 
-/// Progress from the milestone's start weight to its target.
-private struct HBGoalProgress: View {
-    let snapshot: HBSnapshot
-    let palette: HBPalette
-
-    var body: some View {
-        if let g = snapshot.goal, let from = g.from, from > g.weight {
-            let done = min(1, max(0, (from - snapshot.weight.kg) / (from - g.weight)))
-            VStack(spacing: 3) {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(palette.track)
-                        Capsule().fill(palette.accent).frame(width: geo.size.width * done)
-                    }
-                }
-                .frame(height: 6)
-                HStack {
-                    Text("\(kg(from)) kg")
-                    Spacer()
-                    Text("\(Int((done * 100).rounded()))%").foregroundStyle(palette.primary)
-                    Spacer()
-                    Text("\(kg(g.weight)) kg")
-                }
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
-                .foregroundStyle(palette.secondary)
-            }
-        }
-    }
-}
-
-/// Calories eaten on each of the last 7 days: the number on top of each bar, over-target days in the warning
-/// color, and the target as a labelled dashed line.
+/// Calories eaten on each of the last 7 days: the number written top to bottom inside each bar (above it when
+/// the bar is too short to hold it), over-target days in the warning color, the target as a dashed line, and each
+/// day's steps underneath.
 private struct HBWeekBars: View {
     let days: [HBSnapshot.DayKcal]
     let target: Int
+    var stepTarget: Int? = nil
     let palette: HBPalette
 
     private func short(_ n: Int) -> String { n >= 1000 ? String(format: "%.1fk", Double(n) / 1000) : "\(n)" }
 
     var body: some View {
-        let label: CGFloat = 11   // room above the bars for their numbers
+        let fits: CGFloat = 26   // the shortest bar that holds its number
         let top = Double(max(target, days.map(\.kcal).max() ?? 0))
         VStack(spacing: 3) {
             GeometryReader { geo in
-                let h = geo.size.height - label
-                let lineY = label + h * (1 - CGFloat(Double(target) / top))
+                let full = geo.size.height
+                let heights = days.map { max(2, full * CGFloat(Double($0.kcal) / top)) }
+                // leave room on top only if some bar has to show its number above it
+                let room: CGFloat = heights.contains { $0 < fits } ? 11 : 0
+                let h = full - room
+                let lineY = room + h * (1 - CGFloat(Double(target) / top))
                 ZStack(alignment: .topLeading) {
+                    HStack(alignment: .bottom, spacing: 6) {
+                        ForEach(days, id: \.date) { d in
+                            let over = d.kcal > target
+                            let barH = max(2, h * CGFloat(Double(d.kcal) / top))
+                            VStack(spacing: 2) {
+                                if barH < fits {
+                                    Text(short(d.kcal))
+                                        .font(.system(size: 8, weight: .bold, design: .rounded))
+                                        .foregroundStyle(over ? palette.over : palette.primary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                }
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .fill(over ? palette.over : palette.accent)
+                                    .frame(height: barH)
+                                    .overlay(alignment: .top) {
+                                        if barH >= fits {
+                                            Text(short(d.kcal))
+                                                .font(.system(size: 9, weight: .heavy, design: .rounded))
+                                                .foregroundStyle(.black.opacity(0.75))
+                                                .fixedSize()
+                                                .rotationEffect(.degrees(90))
+                                                // rotating doesn't move the layout box, so push it down by half its width
+                                                .padding(.top, 10)
+                                        }
+                                    }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .frame(height: full, alignment: .bottom)
                     Path { path in
                         path.move(to: CGPoint(x: 0, y: lineY))
                         path.addLine(to: CGPoint(x: geo.size.width, y: lineY))
                     }
                     .stroke(palette.secondary.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    HStack(alignment: .bottom, spacing: 6) {
-                        ForEach(days, id: \.date) { d in
-                            let over = d.kcal > target
-                            VStack(spacing: 2) {
-                                Text(short(d.kcal))
-                                    .font(.system(size: 8, weight: .bold, design: .rounded))
-                                    .foregroundStyle(over ? palette.over : palette.primary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                    .fill(over ? palette.over : palette.accent)
-                                    .frame(height: max(2, h * CGFloat(Double(d.kcal) / top)))
-                            }
-                            .frame(maxWidth: .infinity)
-                        }
-                    }
-                    .frame(height: geo.size.height, alignment: .bottom)
                 }
+            }
+            // each day's steps, in the accent color when the step target was hit
+            if days.contains(where: { $0.steps != nil }) {
+                HStack(spacing: 6) {
+                    ForEach(days, id: \.date) { d in
+                        let hit = (d.steps ?? 0) >= (stepTarget ?? .max)
+                        Text(stepsText(d.steps))
+                            .foregroundStyle(hit ? palette.accent : palette.secondary)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             }
             HStack(spacing: 6) {
                 ForEach(days, id: \.date) { d in
@@ -445,11 +456,15 @@ struct HBHomeView: View {
     var body: some View {
         let p = entry.palette
         if let s = entry.snapshot {
-            switch family {
-            case .systemSmall: small(s, p)
-            case .systemLarge: large(s, p)
-            default: medium(s, p)
+            Group {
+                switch family {
+                case .systemSmall: small(s, p)
+                case .systemLarge: large(s, p)
+                default: medium(s, p)
+                }
             }
+            // while the ↻ fetch runs, iOS dims everything marked like this, so the tap visibly did something
+            .invalidatableContent()
         } else {
             HBEmpty(message: entry.error ?? "Open Saff → Settings and paste the Health Buddy Drive link.", palette: p)
         }
@@ -500,47 +515,24 @@ struct HBHomeView: View {
 
             if let meals = s.meals { HBMeals(meals: meals, palette: p) }
 
-            // weight and the goal
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("\(kg(s.weight.kg)) kg")
-                        .font(.saffNumber(18, weight: .bold))
-                        .foregroundStyle(p.primary)
-                    HBGoalLine(snapshot: s, palette: p, showAhead: true)
+            // weight, and the goal still to reach: "98.3 kg  → 95 · 3.3 kg · 54 days"
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(kg(s.weight.kg)) kg")
+                    .font(.saffNumber(18, weight: .bold))
+                    .foregroundStyle(p.primary)
+                if let n = s.nextGoal {
+                    Text("→ \(Int(n.weight)) · \(kg(n.kgLeft)) kg · \(n.daysLeft) days")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(p.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-                .layoutPriority(1)
             }
-            HBGoalProgress(snapshot: s, palette: p)
 
             if let week = s.week, !week.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text("kcal · last 7 days").foregroundStyle(p.secondary)
-                        Spacer(minLength: 4)
-                        HStack(spacing: 3) {
-                            Rectangle().fill(p.secondary).frame(width: 8, height: 1)
-                            Text(grouped(s.kcal.target))
-                        }
-                        HStack(spacing: 3) {
-                            Circle().fill(p.over).frame(width: 6, height: 6)
-                            Text("over")
-                        }
-                    }
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .foregroundStyle(p.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    HBWeekBars(days: week, target: s.kcal.target, palette: p)
+                    HBWeekBars(days: week, target: s.kcal.target, stepTarget: s.steps.target, palette: p)
                         .frame(maxHeight: .infinity)
-                    if s.deficitAvg7 != nil || s.fatKg != nil {
-                        HStack(spacing: 4) {
-                            if let d = s.deficitAvg7 { Text("Avg deficit \(grouped(d)) kcal/day").foregroundStyle(p.primary) }
-                            if let f = s.fatKg { Text("· \(kg(f)) kg fat lost").foregroundStyle(p.secondary) }
-                        }
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    }
                 }
             }
         }

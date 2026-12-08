@@ -11,7 +11,9 @@ struct HBSnapshot: Codable, Equatable {
     struct Steps: Codable, Equatable { let count: Int?; let target: Int }
     struct Weight: Codable, Equatable { let kg: Double; let date: String; let start: Double }
     struct Meals: Codable, Equatable { let breakfast: Int; let lunch: Int; let dinner: Int; let snack: Int; let drink: Int }
-    struct DayKcal: Codable, Equatable { let date: String; let kcal: Int }
+    struct DayKcal: Codable, Equatable { let date: String; let kcal: Int; var steps: Int? = nil }
+    /// The goal still to reach: the current milestone, or the next one once the current one is hit.
+    struct NextGoal: Codable, Equatable { let weight: Double; let date: String; let kgLeft: Double; let daysLeft: Int }
     struct Goal: Codable, Equatable {
         let label: String?
         let weight: Double
@@ -35,8 +37,7 @@ struct HBSnapshot: Codable, Equatable {
     var meals: Meals? = nil
     /// The last 7 finished days, oldest first.
     var week: [DayKcal]? = nil
-    var deficitAvg7: Int? = nil
-    var fatKg: Double? = nil
+    var nextGoal: NextGoal? = nil
 
     /// When the Mac produced these numbers.
     var updated: Date? {
@@ -65,8 +66,7 @@ struct HBSnapshot: Codable, Equatable {
         goal: .init(label: "Two digits", weight: 99, date: "2026-12-08", from: 109, kgLeft: 1.2, daysLeft: 13, ahead: 0.8),
         meals: .init(breakfast: 300, lunch: 450, dinner: 400, snack: 0, drink: 0),
         week: [1910, 1775, 2680, 1200, 975, 2490, 975].enumerated().map { .init(date: "2026-11-\(19 + $0.offset)", kcal: $0.element) },
-        deficitAvg7: 843,
-        fatKg: 7.6
+        nextGoal: .init(weight: 99, date: "2026-12-08", kgLeft: 1.2, daysLeft: 13)
     )
 }
 
@@ -79,6 +79,7 @@ enum HealthBuddy {
     private static let snapshotKey = "hb.snapshot.v1"
     private static let errorKey = "hb.lastError"
     private static let fetchedKey = "hb.fetchedAt"
+    private static let manualKey = "hb.manualAt"
 
     static let kinds = ["HealthBuddy", "HealthBuddyLock"]
     static let brand = Color(red: 0.08, green: 0.72, blue: 0.65)   // Health Buddy teal, lifted for the dark theme
@@ -102,6 +103,12 @@ enum HealthBuddy {
             return String(link[r])
         }
         return nil
+    }
+
+    /// When the ↻ button last fetched new numbers successfully.
+    static var manualRefreshAt: Date? {
+        get { defaults.object(forKey: manualKey) as? Date }
+        set { defaults.set(newValue, forKey: manualKey) }
     }
 
     static var cached: HBSnapshot? {
@@ -170,7 +177,7 @@ struct RefreshHealthBuddyIntent: AppIntent {
     init() {}
 
     func perform() async throws -> some IntentResult {
-        _ = try? await HealthBuddy.refresh()
+        if (try? await HealthBuddy.refresh()) != nil { HealthBuddy.manualRefreshAt = Date() }
         HealthBuddy.reloadWidgets()
         return .result()
     }
