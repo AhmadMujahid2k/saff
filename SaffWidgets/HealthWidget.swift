@@ -207,33 +207,92 @@ private struct HBRing: View {
     }
 }
 
-private struct HBBar: View {
-    let label: String
-    let value: String
-    let fraction: Double
+/// A target ring like the dashboard's: the amount in the middle, "of <target>" under it.
+/// `overIsBad`: past the target it turns the "over" colour (calories); otherwise hitting it turns it green (protein).
+private struct HBValueRing: View {
+    let value: Int
+    let target: Int
+    let unit: String
     let palette: HBPalette
-    var color: Color? = nil
+    var overIsBad = false
+    var line: CGFloat = 7
+
+    /// Target hit (protein) and a deficit both read as green.
+    static let hitColor = Color(red: 0.30, green: 0.85, blue: 0.50)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(label).foregroundStyle(palette.secondary)
-                Spacer(minLength: 4)
-                Text(value).foregroundStyle(palette.primary).monospacedDigit()
-            }
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(palette.track)
-                    Capsule().fill(color ?? palette.accent).frame(width: geo.size.width * min(1, max(0, fraction)))
+        let over = value > target
+        let color = over && overIsBad ? palette.over : (!overIsBad && value >= target ? Self.hitColor : palette.accent)
+        // the ring's stroke is drawn half outside its frame, so the gap below has to clear that too
+        VStack(spacing: 6 + line / 2) {
+            ZStack {
+                Circle().stroke(palette.track, lineWidth: line)
+                Circle()
+                    .trim(from: 0, to: min(1, ratio(value, target)))
+                    .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                VStack(spacing: 0) {
+                    Text(grouped(value))
+                        .font(.saffNumber(17, weight: .bold))
+                        .foregroundStyle(over && overIsBad ? palette.over : palette.primary)
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                    Text(unit)
+                        .font(.system(size: 8, weight: .semibold, design: .rounded))
+                        .foregroundStyle(palette.secondary)
+                        .lineLimit(1)
                 }
+                .padding(line + 2)
             }
-            .frame(height: 5)
+            Text("of \(grouped(target))")
+                .font(.system(size: 9, weight: .semibold, design: .rounded))
+                .foregroundStyle(palette.secondary)
         }
     }
 }
 
-/// Title, when the numbers were made (or a warning), and the ↻ button.
+/// Calories and protein rings, then kcal left and the day's deficit (whole day's burn minus eaten so far).
+private struct HBTodayRow: View {
+    let snapshot: HBSnapshot
+    let palette: HBPalette
+    var ring: CGFloat = 74
+
+    var body: some View {
+        let s = snapshot
+        let left = kcalLeft(s)
+        HStack(alignment: .center, spacing: 12) {
+            HBValueRing(value: s.kcal.eaten, target: s.kcal.target, unit: "kcal eaten", palette: palette, overIsBad: true)
+                .frame(width: ring)
+            HBValueRing(value: s.protein.eaten, target: s.protein.target, unit: "g protein", palette: palette)
+                .frame(width: ring)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(left.value)
+                    .font(.saffNumber(22, weight: .bold))
+                    .foregroundStyle(left.over ? palette.over : palette.primary)
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+                Text(left.label)
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(palette.secondary)
+                if let burn = s.burn, s.kcal.eaten > 0 {
+                    let deficit = burn - s.kcal.eaten
+                    Text(deficit >= 0 ? "\(grouped(deficit)) deficit" : "\(grouped(-deficit)) surplus")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(deficit >= 0 ? HBValueRing.hitColor : palette.over)
+                        .padding(.top, 4)
+                    Text("if you eat nothing more")
+                        .font(.system(size: 8, weight: .medium, design: .rounded))
+                        .foregroundStyle(palette.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+            }
+            // centred in the space right of the rings instead of pressed against them
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+}
+
 private struct HBHeader: View {
     let entry: HBEntry
     var compact = false
@@ -262,23 +321,6 @@ private struct HBHeader: View {
         }
         .font(.system(size: 11, design: .rounded))
         .lineLimit(1)
-    }
-}
-
-private struct HBBars: View {
-    let snapshot: HBSnapshot
-    let palette: HBPalette
-
-    var body: some View {
-        let s = snapshot
-        VStack(alignment: .leading, spacing: 7) {
-            HBBar(label: "Eaten", value: "\(grouped(s.kcal.eaten)) / \(grouped(s.kcal.target))",
-                  fraction: ratio(s.kcal.eaten, s.kcal.target), palette: palette,
-                  color: s.kcal.left < 0 ? palette.over : nil)
-            HBBar(label: "Protein", value: "\(s.protein.eaten) / \(s.protein.target) g",
-                  fraction: ratio(s.protein.eaten, s.protein.target), palette: palette)
-            // no steps bar: steps are logged at night, so it sat empty all day
-        }
     }
 }
 
@@ -487,18 +529,12 @@ struct HBHomeView: View {
     private func medium(_ s: HBSnapshot, _ p: HBPalette) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HBHeader(entry: entry)
-            HStack(spacing: 14) {
-                HBRing(snapshot: s, palette: p)
-                    .frame(width: 92, height: 92)
-                VStack(alignment: .leading, spacing: 7) {
-                    HBBars(snapshot: s, palette: p)
-                    HStack(spacing: 4) {
-                        Text("\(kg(s.weight.kg)) kg")
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
-                            .foregroundStyle(p.primary)
-                        HBGoalLine(snapshot: s, palette: p)
-                    }
-                }
+            HBTodayRow(snapshot: s, palette: p, ring: 70)
+            HStack(spacing: 4) {
+                Text("\(kg(s.weight.kg)) kg")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(p.primary)
+                HBGoalLine(snapshot: s, palette: p)
             }
         }
     }
@@ -507,11 +543,7 @@ struct HBHomeView: View {
         VStack(alignment: .leading, spacing: 10) {
             HBHeader(entry: entry)
 
-            HStack(spacing: 14) {
-                HBRing(snapshot: s, palette: p, line: 8, size: 24)
-                    .frame(width: 100, height: 100)
-                HBBars(snapshot: s, palette: p)
-            }
+            HBTodayRow(snapshot: s, palette: p, ring: 84)
 
             if let meals = s.meals { HBMeals(meals: meals, palette: p) }
 
