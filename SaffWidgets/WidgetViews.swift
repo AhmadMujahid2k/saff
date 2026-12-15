@@ -90,7 +90,7 @@ struct LogButton: View {
     var body: some View {
         let target = entry.moment.target
         let isOn = entry.status(target) == status
-        Button(intent: LogPrayerIntent(day: target.dayKey, prayer: target.prayer, status: status)) {
+        button {
             VStack(spacing: compact ? 2 : 4) {
                 Image(systemName: status.symbol)
                     .font(.system(size: compact ? 12 : 14, weight: .semibold))
@@ -105,6 +105,17 @@ struct LogButton: View {
             )
         }
         .buttonStyle(.plain)
+    }
+
+    /// The real logging button only exists in the widget. The app compiles these views
+    /// just for the Debug screenshot gallery, where the buttons do nothing.
+    @ViewBuilder private func button(@ViewBuilder label: () -> some View) -> some View {
+        #if WIDGET_EXTENSION
+        let target = entry.moment.target
+        Button(intent: LogPrayerIntent(day: target.dayKey, prayer: target.prayer, status: status), label: label)
+        #else
+        Button(action: {}, label: label)
+        #endif
     }
 }
 
