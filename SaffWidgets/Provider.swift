@@ -53,12 +53,17 @@ struct SaffEntry: TimelineEntry {
         )
     }
 
-    /// Entries for now and every moment the widget's content changes over the next day.
+    /// Hours each timeline covers. iOS renders every entry before showing the widget, so after a
+    /// tap a full day (~18 large widgets) took seconds; 6 hours is ~4–6 entries.
+    static let timelineHours: Double = 6
+
+    /// Entries for now and every moment the widget's content changes over the next few hours.
     static func timeline(days: Int = 21) -> Timeline<SaffEntry> {
         let now = Date()
         let settings = SaffStore.shared.settings
-        let dates = [now] + ScheduleEngine.events(from: now, hours: 24, settings: settings)
-        return Timeline(entries: dates.map { make(at: $0, days: days) }, policy: .atEnd)
+        let dates = [now] + ScheduleEngine.events(from: now, hours: timelineHours, settings: settings)
+        // Ask again when the window ends (not .atEnd, which would reload at once if no event falls in it).
+        return Timeline(entries: dates.map { make(at: $0, days: days) }, policy: .after(now.addingTimeInterval(timelineHours * 3600)))
     }
 }
 

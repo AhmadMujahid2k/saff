@@ -116,19 +116,24 @@ final class AppModel {
     func toggle(_ status: PrayerStatus, slot: PrayerSlot) {
         store.toggle(status, day: slot.dayKey, prayer: slot.prayer)
         logs = store.logs
-        WidgetCenter.shared.reloadAllTimelines()
+        reloadPrayerWidgets()
     }
 
     func set(_ status: PrayerStatus?, day: String, prayer: Prayer) {
         store.set(status, day: day, prayer: prayer)
         logs = store.logs
-        WidgetCenter.shared.reloadAllTimelines()
+        reloadPrayerWidgets()
+    }
+
+    /// Only Saff's prayer widgets; Health Buddy's would refetch from the network for nothing.
+    private func reloadPrayerWidgets() {
+        for kind in ["SaffHome", "SaffLock"] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
     }
 
     func update(_ change: (inout SaffSettings) -> Void) {
         change(&settings)
         store.settings = settings
-        WidgetCenter.shared.reloadAllTimelines()
+        reloadPrayerWidgets()
         let s = settings
         Task { await alarms.sync(settings: s) }
     }
