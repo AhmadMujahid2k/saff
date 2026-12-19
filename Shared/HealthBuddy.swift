@@ -70,13 +70,41 @@ struct HBSnapshot: Codable, Equatable {
     )
 }
 
+/// A food and its calories, from Health Buddy's food library or the portion as last eaten.
+struct HBFood: Codable, Equatable, Identifiable {
+    let name: String
+    /// Other names to find it by, comma separated.
+    let aliases: String
+    let qty: Double
+    let unit: String
+    let kcal: Int
+    let protein: Double
+    /// How many times it was logged.
+    let times: Int
+
+    var id: String { name }
+
+    /// What the calories are for, e.g. "1 piece", "0.5 plate" or "200 g".
+    var portion: String {
+        // some units are already an amount ("200 g")
+        if qty == 1, unit.first?.isNumber == true { return unit }
+        return "\(qty.formatted(.number.precision(.fractionLength(0...2)))) \(unit)"
+    }
+
+    /// Every word typed has to appear somewhere in the name or the other names.
+    func matches(_ search: String) -> Bool {
+        let text = name + " " + aliases
+        return search.split(separator: " ").allSatisfy { text.localizedStandardContains($0) }
+    }
+}
+
 /// Reads Health Buddy's numbers from a Google Drive file the Mac updates after every log
 /// ("anyone with the link can view"), and keeps the last good copy for the widgets.
 /// The link is pasted in Settings, so it never has to be written into the code.
 enum HealthBuddy {
     private static var defaults: UserDefaults { UserDefaults(suiteName: SaffStore.appGroup) ?? .standard }
-    private static let linkKey = "hb.link"
-    private static let snapshotKey = "hb.snapshot.v1"
+    static let linkKey = "hb.link"
+    static let snapshotKey = "hb.snapshot.v1"
     private static let errorKey = "hb.lastError"
     private static let fetchedKey = "hb.fetchedAt"
     private static let manualKey = "hb.manualAt"
@@ -113,6 +141,12 @@ enum HealthBuddy {
 
     static var cached: HBSnapshot? {
         defaults.data(forKey: snapshotKey).flatMap { try? JSONDecoder().decode(HBSnapshot.self, from: $0) }
+    }
+
+    /// The food list in a download; empty if it's from before Health Buddy published one.
+    static func foods(in download: Data?) -> [HBFood] {
+        struct File: Decodable { let foods: [HBFood]? }
+        return download.flatMap { try? JSONDecoder().decode(File.self, from: $0) }?.foods ?? []
     }
 
     /// Why the last fetch failed, or nil if it worked.

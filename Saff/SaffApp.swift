@@ -54,9 +54,11 @@ struct SaffApp: App {
 }
 
 struct RootView: View {
-    enum Screen: String { case today, stats, settings }
+    enum Screen: String { case today, stats, food, settings }
 
     @State private var selection: Screen = .today
+    /// The Food tab needs Health Buddy, so it only shows once its link is set.
+    @AppStorage(HealthBuddy.linkKey, store: UserDefaults(suiteName: SaffStore.appGroup)) private var healthLink = ""
 
     var body: some View {
         #if DEBUG
@@ -74,6 +76,9 @@ struct RootView: View {
         TabView(selection: $selection) {
             Tab("Today", systemImage: "clock.fill", value: .today) { TodayView() }
             Tab("Stats", systemImage: "chart.bar.fill", value: .stats) { StatsView() }
+            if !healthLink.isEmpty {
+                Tab("Food", systemImage: "fork.knife", value: .food) { FoodView() }
+            }
             Tab("Settings", systemImage: "gearshape.fill", value: .settings) { SettingsView() }
         }
     }
