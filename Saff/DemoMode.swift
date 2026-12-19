@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Debug-only helpers for README screenshots (Simulator):
 ///   -demo            fill ~2 months of sample logs
-///   -screen <name>   open "today" | "stats" | "food" | "settings" | "widgets"
+///   -screen <name>   open "today" | "stats" | "settings" | "widgets"
 enum DemoMode {
     private static let args = ProcessInfo.processInfo.arguments
 

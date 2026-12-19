@@ -20,7 +20,6 @@ targets:
     platform: iOS
     sources:
       - Saff
-      - Shared
       # Widget views + entry, so the Debug-only screenshot gallery can draw them.
       - SaffWidgets/Provider.swift
       - SaffWidgets/WidgetViews.swift
@@ -54,7 +53,7 @@ targets:
     platform: iOS
     # LogPrayerIntent lives only in SaffWidgets/: if the app also had it, iOS would launch
     # the app in the background to run each widget tap, which takes seconds.
-    sources: [SaffWidgets, Shared]
+    sources: [SaffWidgets]
     dependencies:
       - package: SaffCore
       - sdk: WidgetKit.framework

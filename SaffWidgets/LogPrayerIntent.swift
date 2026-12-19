@@ -26,8 +26,7 @@ struct LogPrayerIntent: AppIntent {
             return .result()
         }
         SaffStore.shared.toggle(s, day: day, prayer: p)
-        // Only Saff's widgets: reloading all would also refresh Health Buddy, which fetches
-        // from the network in this same process and holds up the redraw of the tapped button.
+        // Show the new status on both widgets right away.
         for kind in ["SaffHome", "SaffLock"] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
         return .result()
     }

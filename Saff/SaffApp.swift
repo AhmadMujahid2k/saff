@@ -41,10 +41,6 @@ struct SaffApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 model.reload()
-                // Opening Saff also brings the Health Buddy widgets up to date.
-                Task {
-                    if (try? await HealthBuddy.refresh(minAge: 60)) != nil { HealthBuddy.reloadWidgets() }
-                }
                 // Keep Maghrib's day-by-day alarms topped up.
                 guard alarmsEnabled else { return }
                 Task { await model.alarms.sync(settings: model.settings) }
@@ -54,11 +50,9 @@ struct SaffApp: App {
 }
 
 struct RootView: View {
-    enum Screen: String { case today, stats, food, settings }
+    enum Screen: String { case today, stats, settings }
 
     @State private var selection: Screen = .today
-    /// The Food tab needs Health Buddy, so it only shows once its link is set.
-    @AppStorage(HealthBuddy.linkKey, store: UserDefaults(suiteName: SaffStore.appGroup)) private var healthLink = ""
 
     var body: some View {
         #if DEBUG
@@ -76,9 +70,6 @@ struct RootView: View {
         TabView(selection: $selection) {
             Tab("Today", systemImage: "clock.fill", value: .today) { TodayView() }
             Tab("Stats", systemImage: "chart.bar.fill", value: .stats) { StatsView() }
-            if !healthLink.isEmpty {
-                Tab("Food", systemImage: "fork.knife", value: .food) { FoodView() }
-            }
             Tab("Settings", systemImage: "gearshape.fill", value: .settings) { SettingsView() }
         }
     }
@@ -130,7 +121,7 @@ final class AppModel {
         reloadPrayerWidgets()
     }
 
-    /// Only Saff's prayer widgets; Health Buddy's would refetch from the network for nothing.
+    /// The home and lock screen widgets.
     private func reloadPrayerWidgets() {
         for kind in ["SaffHome", "SaffLock"] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
     }
