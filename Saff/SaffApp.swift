@@ -78,7 +78,7 @@ struct RootView: View {
 @Observable
 final class AppModel {
     private let store = SaffStore.shared
-    let alarms = AlarmScheduler()
+    let alarms = AlarmScheduler.shared
 
     var settings: SaffSettings
     var logs: [String: [String: String]]

@@ -15,9 +15,15 @@ struct SaffAlarmMetadata: AlarmMetadata {
 final class AlarmScheduler {
     enum Access { case unknown, allowed, denied }
 
+    /// One instance for the app's screens and the widget's Skip button, so syncs never overlap.
+    static let shared = AlarmScheduler()
+    private init() {}
+
     private(set) var access: Access = .unknown
     private(set) var lastError: String?
     private(set) var scheduledCount = 0
+    /// The last sync couldn't remove an old alarm, so it may still ring.
+    private(set) var cancelFailed = false
 
     private let manager = AlarmManager.shared
 
@@ -66,17 +72,23 @@ final class AlarmScheduler {
     private func replaceAll(settings: SaffSettings) async {
         guard await requestAccess() else { return }
         lastError = nil
+        cancelFailed = false
         if let existing = try? manager.alarms {
             for alarm in existing where alarm.id != test?.id {
                 // One that was never dismissed is still alerting: stop it, or it could sound again later.
                 if alarm.state == .alerting { try? manager.stop(id: alarm.id) }
-                try? manager.cancel(id: alarm.id)
+                do { try manager.cancel(id: alarm.id) } catch { cancelFailed = true }
             }
+        } else {
+            cancelFailed = true
         }
         var count = 0
         var failures: [String] = []
         let cal = ScheduleEngine.calendar(settings)
         let now = Date()
+        // One ring the user skipped from the widget. iOS can't skip a single ring of a repeating alarm,
+        // so that weekday gets a one-off alarm next week, and goes back to repeating at the next sync.
+        let skipped = SaffStore.shared.skippedAlarm.flatMap { $0.date > now ? $0 : nil }
 
         // Each prayer is scheduled independently, so one failure doesn't drop the rest.
         // With Jumu'ah set up, Dhuhr rings Saturday–Thursday and Jumu'ah on Friday.
@@ -100,12 +112,23 @@ final class AlarmScheduler {
                         // A big offset can push the ring time before midnight, onto the previous weekday.
                         let raw = hour * 60 + minute - config.alarmOffset
                         let total = (raw % 1440 + 1440) % 1440
-                        let days = raw < 0 ? part.days.map(Self.previousWeekday) : part.days
-                        let rule = Alarm.Schedule.relative(.init(
-                            time: .init(hour: total / 60, minute: total % 60),
-                            repeats: .weekly(days)
-                        ))
-                        try await add(prayer: prayer, title: title, schedule: rule)
+                        var days = raw < 0 ? part.days.map(Self.previousWeekday) : part.days
+                        if let skipped, skipped.prayer == prayer {
+                            let c = cal.dateComponents([.weekday, .hour, .minute], from: skipped.date)
+                            let weekday = everyDay[c.weekday! - 1]
+                            if c.hour! * 60 + c.minute! == total, days.contains(weekday),
+                               let nextWeek = cal.date(byAdding: .day, value: 7, to: skipped.date) {
+                                days.removeAll { $0 == weekday }
+                                try await add(prayer: prayer, title: title, schedule: .fixed(nextWeek))
+                            }
+                        }
+                        if !days.isEmpty {
+                            let rule = Alarm.Schedule.relative(.init(
+                                time: .init(hour: total / 60, minute: total % 60),
+                                repeats: .weekly(days)
+                            ))
+                            try await add(prayer: prayer, title: title, schedule: rule)
+                        }
 
                     case .afterAzan:
                         // Weekly alarms tied to a clock time, like the fixed prayers, not one-off dates.
@@ -118,6 +141,12 @@ final class AlarmScheduler {
                         }
                         for daysAhead in 0..<7 {
                             guard var ring = ringTime(daysAhead: daysAhead) else { continue }
+                            if let skipped, skipped.prayer == prayer, abs(skipped.date.timeIntervalSince(ring)) < 60 {
+                                if let nextWeek = ringTime(daysAhead: daysAhead + 7) {
+                                    try await add(prayer: prayer, title: title, schedule: .fixed(nextWeek))
+                                }
+                                continue
+                            }
                             // Already rung today: this weekday rings next in a week, at that day's time.
                             if ring <= now, let nextWeek = ringTime(daysAhead: daysAhead + 7) { ring = nextWeek }
                             let c = cal.dateComponents([.weekday, .hour, .minute], from: ring)

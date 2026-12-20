@@ -23,6 +23,8 @@ targets:
       # Widget views + entry, so the Debug-only screenshot gallery can draw them.
       - SaffWidgets/Provider.swift
       - SaffWidgets/WidgetViews.swift
+      # The widget's Skip button runs in the app, which owns the alarms.
+      - SaffWidgets/SkipAlarmIntent.swift
     dependencies:
       - package: SaffCore
       - target: SaffWidgets

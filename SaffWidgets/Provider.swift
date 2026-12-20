@@ -21,6 +21,9 @@ struct SaffEntry: TimelineEntry {
     let logs: [String: [String: String]]
     /// Days in the large widget's heatmap and jamaat %.
     var days: Int = 21
+    /// The next alarm (nil when all are off), and whether the user chose to skip it.
+    var nextAlarm: AlarmRing?
+    var alarmSkipped = false
 
     /// `logs` already has auto-missed filled in for this entry's time.
     func status(_ slot: PrayerSlot) -> PrayerStatus? {
@@ -44,12 +47,15 @@ struct SaffEntry: TimelineEntry {
     static func make(at date: Date, days: Int = 21) -> SaffEntry {
         let store = SaffStore.shared
         let settings = store.settings
+        let alarm = AlarmPlan.next(after: date, settings: settings)
         return SaffEntry(
             date: date,
             settings: settings,
             moment: ScheduleEngine.moment(at: date, settings: settings),
             logs: AutoMissed.fill(store.logs, now: date, settings: settings),
-            days: min(30, max(1, days))
+            days: min(30, max(1, days)),
+            nextAlarm: alarm,
+            alarmSkipped: alarm.map { store.skippedAlarm?.matches($0) == true } ?? false
         )
     }
 

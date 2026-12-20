@@ -61,4 +61,28 @@ precondition(fri.isJumuah && fri.name == "Jumu'ah" && cal.component(.hour, from:
 precondition(!thu.isJumuah && thu.name == "Dhuhr" && cal.component(.minute, from: thu.jamaat) == 30)
 precondition(!ScheduleEngine.schedule(for: friday, settings: settings).slot(.dhuhr).isJumuah)
 print("Jumu'ah check: OK")
+
+// Next alarm and skipping one ring.
+func at(_ day: Int, _ hour: Int, _ minute: Int) -> Date {
+    cal.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour, minute: minute))!
+}
+let thuRing = AlarmPlan.next(after: at(19, 13, 0), settings: jsettings)!
+precondition(thuRing.name == "Dhuhr" && thuRing.date == at(19, 13, 20))
+precondition(AlarmPlan.next(after: thuRing.date, settings: jsettings)?.prayer == .asr, "moves on once it rings")
+let friRing = AlarmPlan.next(after: at(20, 12, 0), settings: jsettings)!
+precondition(friRing.name == "Jumu'ah" && friRing.date == at(20, 13, 0))
+precondition(AlarmPlan.next(after: at(19, 23, 0), settings: jsettings)?.date == at(20, 5, 25), "late evening: tomorrow's Fajr")
+precondition(!thuRing.matches(friRing), "a skip covers one day only")
+var moved = jsettings
+moved.setConfig(PrayerConfig(jamaat: .fixed(hour: 13, minute: 15)), for: .dhuhr)
+precondition(!thuRing.matches(AlarmPlan.next(after: at(19, 13, 0), settings: moved)!), "a new jamaat time drops the old skip")
+var silent = settings
+for p in Prayer.allCases { var c = silent.config(p); c.alarmEnabled = false; silent.setConfig(c, for: p) }
+precondition(AlarmPlan.next(after: now, settings: silent) == nil)
+precondition(ScheduleEngine.events(from: at(19, 13, 0), hours: 6, settings: jsettings).contains(thuRing.date))
+store.skippedAlarm = thuRing
+precondition(store.skippedAlarm?.matches(thuRing) == true)
+store.skippedAlarm = nil
+precondition(store.skippedAlarm == nil)
+print("Skip alarm check: OK")
 print("OK")

@@ -119,6 +119,63 @@ struct LogButton: View {
     }
 }
 
+/// The next alarm with a button to skip it once, or undo that.
+struct SkipAlarm: View {
+    let entry: SaffEntry
+    /// Just the bell and time, for the medium widget.
+    var compact = false
+
+    var body: some View {
+        if let alarm = entry.nextAlarm {
+            let skipped = entry.alarmSkipped
+            let time = compact
+                ? SaffFormat.time(alarm.date, settings: entry.settings)
+                : SaffFormat.timeWithPeriod(alarm.date, settings: entry.settings)
+            if compact {
+                button(alarm) {
+                    HStack(spacing: 3) {
+                        Image(systemName: skipped ? "bell.slash.fill" : "bell.fill")
+                        Text(time).strikethrough(skipped)
+                    }
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(skipped ? SaffTheme.color(.late) : SaffTheme.secondaryText)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(SaffTheme.cardRaised, in: .capsule)
+                }
+                .accessibilityLabel(skipped ? "Undo skipping the \(alarm.name) alarm" : "Skip the \(alarm.name) alarm at \(time)")
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: skipped ? "bell.slash.fill" : "bell.fill")
+                        .foregroundStyle(skipped ? SaffTheme.color(.late) : SaffTheme.accent)
+                    Text(skipped ? "\(alarm.name) alarm \(time) skipped" : "\(alarm.name) alarm \(time)")
+                        .foregroundStyle(SaffTheme.secondaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 4)
+                    button(alarm) {
+                        Text(skipped ? "Undo" : "Skip")
+                            .foregroundStyle(skipped ? .black : .white)
+                            .padding(.horizontal, 14)
+                            .frame(height: 26)
+                            .background(skipped ? SaffTheme.color(.late) : SaffTheme.cardRaised, in: .capsule)
+                    }
+                }
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .padding(.leading, 6)
+            }
+        }
+    }
+
+    private func button(_ alarm: AlarmRing, @ViewBuilder label: () -> some View) -> some View {
+        #if WIDGET_EXTENSION
+        Button(intent: SkipAlarmIntent(alarm), label: label).buttonStyle(.plain)
+        #else
+        Button(action: {}, label: label).buttonStyle(.plain)
+        #endif
+    }
+}
+
 struct TodayDots: View {
     let entry: SaffEntry
 
@@ -167,7 +224,9 @@ struct MediumView: View {
                 HStack {
                     PrayerHeader(entry: entry)
                     Spacer(minLength: 0)
+                    SkipAlarm(entry: entry, compact: true)
                 }
+                .lineLimit(1)
                 BigCountdown(entry: entry, size: 30)
                 SecondaryCountdown(entry: entry)
                 Spacer(minLength: 0)
@@ -270,6 +329,8 @@ struct LargeView: View {
                     .background(isCurrent ? SaffTheme.cardRaised : .clear, in: .rect(cornerRadius: 6))
                 }
             }
+
+            SkipAlarm(entry: entry)
 
             Spacer(minLength: 0)
 

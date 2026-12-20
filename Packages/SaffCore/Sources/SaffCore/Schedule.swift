@@ -156,6 +156,8 @@ public enum ScheduleEngine {
                 // Also refresh just after jamaat so "jamaat in" switches to "qaza in".
                 dates.insert(slot.jamaat.addingTimeInterval(1))
             }
+            // Once an alarm has rung, the widget moves on to the next one.
+            dates.formUnion(AlarmPlan.rings(on: day, settings: settings).map(\.date))
             // Midnight: the date line changes.
             if let midnight = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: day)) {
                 dates.insert(midnight)

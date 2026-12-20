@@ -14,6 +14,7 @@ public final class SaffStore: @unchecked Sendable {
     private let defaults: UserDefaults
     private let logsKey = "logs.v1"        // [dayKey: [prayer: status]]
     private let settingsKey = "settings.v1"
+    private let skippedAlarmKey = "skippedAlarm.v1"
 
     public init(defaults: UserDefaults? = nil) {
         self.defaults = defaults ?? UserDefaults(suiteName: Self.appGroup) ?? .standard
@@ -33,6 +34,14 @@ public final class SaffStore: @unchecked Sendable {
                 defaults.set(data, forKey: settingsKey)
             }
         }
+    }
+
+    // MARK: Skipped alarm
+
+    /// The one alarm ring the user chose to skip. Harmless once its time has passed.
+    public var skippedAlarm: AlarmRing? {
+        get { defaults.data(forKey: skippedAlarmKey).flatMap { try? JSONDecoder().decode(AlarmRing.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: skippedAlarmKey) }
     }
 
     // MARK: Logs
