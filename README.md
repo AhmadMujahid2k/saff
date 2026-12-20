@@ -87,5 +87,5 @@ To check the core logic on a Mac without a phone, run `cd Packages/SaffCore && s
 
 ## Known limitations
 
-- Maghrib (and any "after azan" jamaat) alarms are scheduled 14 days ahead. Open the app at least once in that time; Settings shows how far ahead they're set.
+- Maghrib (and any "after azan" jamaat) has one weekly repeating alarm per weekday, set to that day's time. They keep ringing if you don't open the app, but sunset moves by up to a few minutes a week, so open it about once a week to refresh them.
 - One fixed location. There is no GPS or calculation-method picker yet.

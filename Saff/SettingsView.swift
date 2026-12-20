@@ -62,11 +62,6 @@ struct SettingsView: View {
             }
         default:
             Label("\(alarms.scheduledCount) of 5 prayer alarms on", systemImage: "alarm.fill")
-            if let until = alarms.datedAlarmsUntil {
-                Text("Maghrib alarms set until \(SaffFormat.gregorian(until, settings: model.settings, style: "d MMM")). Open Saff before then to extend.")
-                    .font(.footnote)
-                    .foregroundStyle(SaffTheme.secondaryText)
-            }
             if let error = alarms.lastError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(SaffTheme.color(.late))

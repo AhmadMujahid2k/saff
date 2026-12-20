@@ -9,8 +9,8 @@ struct SaffAlarmMetadata: AlarmMetadata {
 
 /// Schedules real alarms (ring even on silent) before each jamaat.
 /// Fixed jamaat times → one repeating daily alarm.
-/// Jamaat that follows the azan (Maghrib) → one alarm per day for the next 14 days,
-/// topped up whenever the app is opened.
+/// Jamaat that follows the azan (Maghrib) → one weekly alarm per weekday, each at that day's
+/// time, refreshed whenever the app is opened.
 @Observable
 final class AlarmScheduler {
     enum Access { case unknown, allowed, denied }
@@ -26,7 +26,6 @@ final class AlarmScheduler {
     private static var alarmSound: AlertConfiguration.AlertSound {
         Bundle.main.url(forResource: customSoundName, withExtension: nil) != nil ? .named(customSoundName) : .default
     }
-    private let followAzanDays = 14
 
     @MainActor
     func requestAccess() async -> Bool {
@@ -69,12 +68,13 @@ final class AlarmScheduler {
         lastError = nil
         if let existing = try? manager.alarms {
             for alarm in existing where alarm.id != test?.id {
+                // One that was never dismissed is still alerting: stop it, or it could sound again later.
+                if alarm.state == .alerting { try? manager.stop(id: alarm.id) }
                 try? manager.cancel(id: alarm.id)
             }
         }
         var count = 0
         var failures: [String] = []
-        var lastDated: Date?
         let cal = ScheduleEngine.calendar(settings)
         let now = Date()
 
@@ -108,15 +108,23 @@ final class AlarmScheduler {
                         try await add(prayer: prayer, title: title, schedule: rule)
 
                     case .afterAzan:
-                        for dayOffset in 0..<followAzanDays {
-                            guard let day = cal.date(byAdding: .day, value: dayOffset, to: now) else { continue }
-                            let weekday = everyDay[cal.component(.weekday, from: day) - 1]
-                            guard part.days.contains(weekday) else { continue }
-                            let slot = ScheduleEngine.schedule(for: day, settings: settings).slot(prayer)
-                            let ring = slot.jamaat.addingTimeInterval(TimeInterval(-config.alarmOffset * 60))
-                            guard ring > now else { continue }
-                            try await add(prayer: prayer, title: title, schedule: .fixed(ring))
-                            lastDated = max(lastDated ?? ring, ring)
+                        // Weekly alarms tied to a clock time, like the fixed prayers, not one-off dates.
+                        func ringTime(daysAhead: Int) -> Date? {
+                            guard let day = cal.date(byAdding: .day, value: daysAhead, to: now),
+                                  part.days.contains(everyDay[cal.component(.weekday, from: day) - 1])
+                            else { return nil }
+                            return ScheduleEngine.schedule(for: day, settings: settings).slot(prayer).jamaat
+                                .addingTimeInterval(TimeInterval(-config.alarmOffset * 60))
+                        }
+                        for daysAhead in 0..<7 {
+                            guard var ring = ringTime(daysAhead: daysAhead) else { continue }
+                            // Already rung today: this weekday rings next in a week, at that day's time.
+                            if ring <= now, let nextWeek = ringTime(daysAhead: daysAhead + 7) { ring = nextWeek }
+                            let c = cal.dateComponents([.weekday, .hour, .minute], from: ring)
+                            try await add(prayer: prayer, title: title, schedule: .relative(.init(
+                                time: .init(hour: c.hour!, minute: c.minute!),
+                                repeats: .weekly([everyDay[c.weekday! - 1]])
+                            )))
                         }
                     }
                     scheduledAny = true
@@ -124,16 +132,12 @@ final class AlarmScheduler {
                     failures.append("\(part.name): \(error.localizedDescription)")
                 }
             }
-            // Several alarms for Maghrib (dated) or Dhuhr + Jumu'ah, but still one prayer's alarm to the user.
+            // Several alarms for Maghrib (one per weekday) or Dhuhr + Jumu'ah, but still one prayer's alarm to the user.
             if scheduledAny { count += 1 }
         }
         scheduledCount = count
-        datedAlarmsUntil = lastDated
         lastError = failures.isEmpty ? nil : failures.joined(separator: "\n")
     }
-
-    /// Last day the "after azan" (Maghrib) alarms are scheduled for; they need the app opened before then.
-    private(set) var datedAlarmsUntil: Date?
 
     #if DEBUG
     /// Demo screenshots: show the count the real sync would, without scheduling anything.
