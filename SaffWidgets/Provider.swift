@@ -24,6 +24,8 @@ struct SaffEntry: TimelineEntry {
     /// The next alarm (nil when all are off), and whether the user chose to skip it.
     var nextAlarm: AlarmRing?
     var alarmSkipped = false
+    /// Tighter large layout for shorter widgets, like the Mac desktop's (an iPhone Pro Max's is 382 pt tall).
+    var compact = false
 
     /// `logs` already has auto-missed filled in for this entry's time.
     func status(_ slot: PrayerSlot) -> PrayerStatus? {
@@ -44,7 +46,7 @@ struct SaffEntry: TimelineEntry {
     /// The slot the header describes: the running prayer, or the next one in the gap after sunrise.
     var headline: PrayerSlot { moment.current ?? moment.next }
 
-    static func make(at date: Date, days: Int = 21) -> SaffEntry {
+    static func make(at date: Date, days: Int = 21, size: CGSize = .zero) -> SaffEntry {
         let store = SaffStore.shared
         let settings = store.settings
         let alarm = AlarmPlan.next(after: date, settings: settings)
@@ -55,7 +57,8 @@ struct SaffEntry: TimelineEntry {
             logs: AutoMissed.fill(store.logs, now: date, settings: settings),
             days: min(30, max(1, days)),
             nextAlarm: alarm,
-            alarmSkipped: alarm.map { store.skippedAlarm?.matches($0) == true } ?? false
+            alarmSkipped: alarm.map { store.skippedAlarm?.matches($0) == true } ?? false,
+            compact: size.height > 0 && size.height < 375
         )
     }
 
@@ -64,12 +67,12 @@ struct SaffEntry: TimelineEntry {
     static let timelineHours: Double = 6
 
     /// Entries for now and every moment the widget's content changes over the next few hours.
-    static func timeline(days: Int = 21) -> Timeline<SaffEntry> {
+    static func timeline(days: Int = 21, size: CGSize = .zero) -> Timeline<SaffEntry> {
         let now = Date()
         let settings = SaffStore.shared.settings
         let dates = [now] + ScheduleEngine.events(from: now, hours: timelineHours, settings: settings)
         // Ask again when the window ends (not .atEnd, which would reload at once if no event falls in it).
-        return Timeline(entries: dates.map { make(at: $0, days: days) }, policy: .after(now.addingTimeInterval(timelineHours * 3600)))
+        return Timeline(entries: dates.map { make(at: $0, days: days, size: size) }, policy: .after(now.addingTimeInterval(timelineHours * 3600)))
     }
 }
 
@@ -90,10 +93,10 @@ struct SaffConfigurableProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> SaffEntry { .make(at: Date()) }
 
     func snapshot(for configuration: SaffWidgetConfig, in context: Context) async -> SaffEntry {
-        .make(at: Date(), days: configuration.days)
+        .make(at: Date(), days: configuration.days, size: context.displaySize)
     }
 
     func timeline(for configuration: SaffWidgetConfig, in context: Context) async -> Timeline<SaffEntry> {
-        SaffEntry.timeline(days: configuration.days)
+        SaffEntry.timeline(days: configuration.days, size: context.displaySize)
     }
 }

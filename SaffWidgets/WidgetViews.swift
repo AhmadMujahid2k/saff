@@ -124,6 +124,8 @@ struct SkipAlarm: View {
     let entry: SaffEntry
     /// Just the bell and time, for the medium widget.
     var compact = false
+    /// Height of the large widget's Skip button.
+    var height: CGFloat = 26
 
     var body: some View {
         if let alarm = entry.nextAlarm {
@@ -157,7 +159,7 @@ struct SkipAlarm: View {
                         Text(skipped ? "Undo" : "Skip")
                             .foregroundStyle(skipped ? .black : .white)
                             .padding(.horizontal, 14)
-                            .frame(height: 26)
+                            .frame(height: height)
                             .background(skipped ? SaffTheme.color(.late) : SaffTheme.cardRaised, in: .capsule)
                     }
                 }
@@ -282,8 +284,12 @@ struct LargeView: View {
     let entry: SaffEntry
 
     var body: some View {
+        content(compact: entry.compact)
+    }
+
+    private func content(compact: Bool) -> some View {
         let s = entry.settings
-        VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: compact ? 5 : 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text(SaffFormat.gregorian(entry.date, settings: s, style: "EEE d MMM"))
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -298,7 +304,7 @@ struct LargeView: View {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
                     PrayerHeader(entry: entry)
-                    BigCountdown(entry: entry, size: 30)
+                    BigCountdown(entry: entry, size: compact ? 24 : 30)
                 }
                 Spacer(minLength: 8)
                 SecondaryCountdown(entry: entry)
@@ -308,9 +314,9 @@ struct LargeView: View {
             HStack(spacing: 6) {
                 ForEach(PrayerStatus.allCases) { LogButton(entry: entry, status: $0, compact: true) }
             }
-            .frame(height: 40)
+            .frame(height: compact ? 32 : 40)
 
-            VStack(spacing: 3) {
+            VStack(spacing: compact ? 1 : 3) {
                 ForEach(entry.moment.today.slots) { slot in
                     let isCurrent = entry.moment.current?.id == slot.id
                     HStack {
@@ -325,25 +331,25 @@ struct LargeView: View {
                     }
                     .font(.saffNumber(12, weight: .medium))
                     .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
+                    .padding(.vertical, compact ? 1 : 2)
                     .background(isCurrent ? SaffTheme.cardRaised : .clear, in: .rect(cornerRadius: 6))
                 }
             }
 
-            SkipAlarm(entry: entry)
+            SkipAlarm(entry: entry, height: compact ? 22 : 26)
 
             Spacer(minLength: 0)
 
             HStack(alignment: .bottom) {
                 let keys = StatsEngine.dayKeys(last: entry.days, now: entry.date, settings: s)
                 // Columns stretch to fill the width beside the percentage, for any number of days.
-                HeatmapView(dayKeys: keys, logs: entry.logs, cell: 9, spacing: entry.days > 21 ? 2 : 3, showLabels: false, fillWidth: true)
+                HeatmapView(dayKeys: keys, logs: entry.logs, cell: compact ? 6 : 9, spacing: entry.days > 21 ? 2 : 3, showLabels: false, fillWidth: true)
                     .frame(maxWidth: .infinity)
                     .padding(.trailing, 12)
                 let stats = StatsEngine.compute(dayKeys: keys, logs: entry.logs)
                 VStack(alignment: .trailing, spacing: 0) {
                     Text("\(stats.prayedPercent)%")
-                        .font(.saffNumber(22, weight: .bold))
+                        .font(.saffNumber(compact ? 18 : 22, weight: .bold))
                         .foregroundStyle(SaffTheme.color(.jamaat))
                     Text("prayed · \(entry.days)d")
                         .font(.system(size: 9, weight: .semibold, design: .rounded))
