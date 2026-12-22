@@ -83,6 +83,7 @@ struct SecondaryCountdown: View {
 }
 
 struct LogButton: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
     let entry: SaffEntry
     let status: PrayerStatus
     var compact = false
@@ -98,14 +99,18 @@ struct LogButton: View {
                     .font(.system(size: compact ? 10 : 11, weight: .semibold, design: .rounded))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(isOn ? .black : SaffTheme.color(status))
+            .foregroundStyle(mono ? .white.opacity(isOn ? 1 : 0.6) : (isOn ? .black : SaffTheme.color(status)))
             .background(
-                isOn ? SaffTheme.color(status) : SaffTheme.color(status).opacity(0.14),
+                mono ? .white.opacity(isOn ? 0.32 : 0.07)
+                    : (isOn ? SaffTheme.color(status) : SaffTheme.color(status).opacity(0.14)),
                 in: .rect(cornerRadius: 12, style: .continuous)
             )
         }
         .buttonStyle(.plain)
     }
+
+    /// Monochrome turns solid fills white, which would hide the label: use see-through ones.
+    private var mono: Bool { renderingMode != .fullColor }
 
     /// The real logging button only exists in the widget. The app compiles these views
     /// just for the Debug screenshot gallery, where the buttons do nothing.
@@ -121,6 +126,7 @@ struct LogButton: View {
 
 /// The next alarm with a button to skip it once, or undo that.
 struct SkipAlarm: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
     let entry: SaffEntry
     /// Just the bell and time, for the medium widget.
     var compact = false
@@ -130,6 +136,8 @@ struct SkipAlarm: View {
     var body: some View {
         if let alarm = entry.nextAlarm {
             let skipped = entry.alarmSkipped
+            let mono = renderingMode != .fullColor
+            let raised = SaffTheme.raised(monochrome: mono)
             let time = compact
                 ? SaffFormat.time(alarm.date, settings: entry.settings)
                 : SaffFormat.timeWithPeriod(alarm.date, settings: entry.settings)
@@ -143,7 +151,7 @@ struct SkipAlarm: View {
                     .foregroundStyle(skipped ? SaffTheme.color(.late) : SaffTheme.secondaryText)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 4)
-                    .background(SaffTheme.cardRaised, in: .capsule)
+                    .background(raised, in: .capsule)
                 }
                 .accessibilityLabel(skipped ? "Undo skipping the \(alarm.name) alarm" : "Skip the \(alarm.name) alarm at \(time)")
             } else {
@@ -157,10 +165,10 @@ struct SkipAlarm: View {
                     Spacer(minLength: 4)
                     button(alarm) {
                         Text(skipped ? "Undo" : "Skip")
-                            .foregroundStyle(skipped ? .black : .white)
+                            .foregroundStyle(skipped && !mono ? .black : .white)
                             .padding(.horizontal, 14)
                             .frame(height: height)
-                            .background(skipped ? SaffTheme.color(.late) : SaffTheme.cardRaised, in: .capsule)
+                            .background(skipped ? (mono ? .white.opacity(0.3) : SaffTheme.color(.late)) : raised, in: .capsule)
                     }
                 }
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -179,6 +187,7 @@ struct SkipAlarm: View {
 }
 
 struct TodayDots: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
     let entry: SaffEntry
 
     var body: some View {
@@ -186,7 +195,7 @@ struct TodayDots: View {
             ForEach(entry.moment.today.slots) { slot in
                 VStack(spacing: 3) {
                     Circle()
-                        .fill(SaffTheme.color(entry.status(slot)))
+                        .fill(SaffTheme.color(entry.status(slot), monochrome: renderingMode != .fullColor))
                         .frame(width: 9, height: 9)
                     Text(slot.prayer.initial)
                         .font(.system(size: 8, weight: .semibold, design: .rounded))
@@ -281,6 +290,7 @@ struct TimesRow: View {
 // MARK: - Large
 
 struct LargeView: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
     let entry: SaffEntry
 
     var body: some View {
@@ -289,6 +299,7 @@ struct LargeView: View {
 
     private func content(compact: Bool) -> some View {
         let s = entry.settings
+        let mono = renderingMode != .fullColor
         return VStack(alignment: .leading, spacing: compact ? 5 : 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text(SaffFormat.gregorian(entry.date, settings: s, style: "EEE d MMM"))
@@ -320,7 +331,7 @@ struct LargeView: View {
                 ForEach(entry.moment.today.slots) { slot in
                     let isCurrent = entry.moment.current?.id == slot.id
                     HStack {
-                        Circle().fill(SaffTheme.color(entry.status(slot))).frame(width: 7, height: 7)
+                        Circle().fill(SaffTheme.color(entry.status(slot), monochrome: mono)).frame(width: 7, height: 7)
                         Text(slot.name)
                             .font(.system(size: 12, weight: isCurrent ? .bold : .medium, design: .rounded))
                             .foregroundStyle(.white)
@@ -332,7 +343,7 @@ struct LargeView: View {
                     .font(.saffNumber(12, weight: .medium))
                     .padding(.horizontal, 6)
                     .padding(.vertical, compact ? 1 : 2)
-                    .background(isCurrent ? SaffTheme.cardRaised : .clear, in: .rect(cornerRadius: 6))
+                    .background(isCurrent ? SaffTheme.raised(monochrome: mono) : .clear, in: .rect(cornerRadius: 6))
                 }
             }
 
@@ -343,7 +354,7 @@ struct LargeView: View {
             HStack(alignment: .bottom) {
                 let keys = StatsEngine.dayKeys(last: entry.days, now: entry.date, settings: s)
                 // Columns stretch to fill the width beside the percentage, for any number of days.
-                HeatmapView(dayKeys: keys, logs: entry.logs, cell: compact ? 6 : 9, spacing: entry.days > 21 ? 2 : 3, showLabels: false, fillWidth: true)
+                HeatmapView(dayKeys: keys, logs: entry.logs, cell: compact ? 6 : 9, spacing: entry.days > 21 ? 2 : 3, showLabels: false, fillWidth: true, monochrome: mono)
                     .frame(maxWidth: .infinity)
                     .padding(.trailing, 12)
                 let stats = StatsEngine.compute(dayKeys: keys, logs: entry.logs)

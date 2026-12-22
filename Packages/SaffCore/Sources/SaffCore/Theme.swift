@@ -11,6 +11,24 @@ public enum SaffTheme {
     public static let tertiaryText = Color.white.opacity(0.32)
     public static let accent = Color(red: 0.24, green: 0.85, blue: 0.58)
 
+    /// For monochrome widgets (Mac desktop dimmed, tinted iPhone home screens), where colors turn
+    /// into brightness and solid fills into white blocks: each status is its own white level.
+    public static func color(_ status: PrayerStatus?, monochrome: Bool) -> Color {
+        guard monochrome else { return color(status) }
+        switch status {
+        case .jamaat: return .white
+        case .alone: return .white.opacity(0.62)
+        case .late: return .white.opacity(0.36)
+        case .missed: return .white.opacity(0.17)
+        case nil: return .white.opacity(0.06)
+        }
+    }
+
+    /// A raised panel behind content (current row, small buttons): see-through when monochrome.
+    public static func raised(monochrome: Bool) -> Color {
+        monochrome ? .white.opacity(0.12) : cardRaised
+    }
+
     public static func color(_ status: PrayerStatus?) -> Color {
         switch status {
         case .jamaat: Color(red: 0.24, green: 0.85, blue: 0.58)   // emerald
@@ -37,14 +55,16 @@ public struct HeatmapView: View {
     let showLabels: Bool
     /// Stretch columns to fill the available width; `cell` is then just the height.
     let fillWidth: Bool
+    let monochrome: Bool
 
-    public init(dayKeys: [String], logs: [String: [String: String]], cell: CGFloat = 12, spacing: CGFloat = 3, showLabels: Bool = true, fillWidth: Bool = false) {
+    public init(dayKeys: [String], logs: [String: [String: String]], cell: CGFloat = 12, spacing: CGFloat = 3, showLabels: Bool = true, fillWidth: Bool = false, monochrome: Bool = false) {
         self.dayKeys = dayKeys
         self.logs = logs
         self.cell = cell
         self.spacing = spacing
         self.showLabels = showLabels
         self.fillWidth = fillWidth
+        self.monochrome = monochrome
     }
 
     public var body: some View {
@@ -65,7 +85,7 @@ public struct HeatmapView: View {
                         ForEach(Prayer.allCases) { p in
                             let status = logs[key]?[p.rawValue].flatMap(PrayerStatus.init(rawValue:))
                             RoundedRectangle(cornerRadius: cell * 0.28, style: .continuous)
-                                .fill(SaffTheme.color(status))
+                                .fill(SaffTheme.color(status, monochrome: monochrome))
                                 .frame(width: fillWidth ? nil : cell, height: cell)
                                 .frame(maxWidth: fillWidth ? .infinity : nil)
                         }
